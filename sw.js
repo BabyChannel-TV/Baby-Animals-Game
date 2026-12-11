@@ -1,4 +1,4 @@
-const CACHE = 'baby-balloons-v8';
+const CACHE = 'baby-balloons-v9';
 const ASSETS = [
   './',
   './index.html',

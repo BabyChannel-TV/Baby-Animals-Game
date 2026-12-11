@@ -508,46 +508,110 @@ CHAR_NAMES.forEach((n, idx) => {
   byeChars.appendChild(byeImg);
 });
 
-/* ===== Motor de Áudio Unificado (Mobile-Proof, Alto e Sem Vazamentos) ===== */
+/* ===== Motor de Áudio Unificado (Lullaby Medley + Reverb + Masterização Alta e Limpa) ===== */
 const AudioEngine = (() => {
   let ctx = null;
+  let musicSource = null;
+  let musicDry = null;
+  let musicWet = null;
+  let reverbNode = null;
   let musicBus = null;
   let sfxBus = null;
-  let compressor = null;
-  let masterOut = null;
+  let glueComp = null;
+  let makeupGain = null;
+  let limiter = null;
   let noiseBuffer = null;
   let robsonBuffer = null;
   let decodingRobson = false;
   let musicOn = true;
   let schedulerId = null;
   let nextNoteTime = 0;
-  let melodyIdx = 0;
-  let bassIdx = 0;
-  let bassBeatsUntilNext = 0;
+  let songIdx = 0;
+  let stepIdx = 0;
+  let songBeatCursor = 0;
+  let nextHarpBeat = 0;
+  let currentChord = 'C';
 
-  const MUSIC_GAIN = 0.42;
-  const SFX_GAIN = 0.95;
+  const MUSIC_GAIN = 0.78;
+  const SFX_GAIN = 1.30;
+  const MAKEUP_GAIN = 1.75;
   const LOOKAHEAD = 0.18;
   const TICK_MS = 50;
-  const BEAT = 0.50;
 
   const NOTE = {
-    C3: 130.81, F3: 174.61, G3: 196.00,
-    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23,
-    G4: 392.00, A4: 440.00, B4: 493.88, C5: 523.25,
-    E5: 659.25, G5: 783.99, C6: 1046.50
+    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94,
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77,
+    C6: 1046.50
   };
 
-  const MELODY = [
-    ['E4',1],['E4',1],['G4',2.5],[null,0.5],
-    ['E4',1],['E4',1],['G4',2.5],[null,0.5],
-    ['E4',1],['G4',1],['C5',1.5],['B4',0.5],['A4',2],['A4',1],['G4',2],[null,1],
-    ['D4',1],['E4',1],['F4',2],['D4',1],['D4',1],['E4',1],['F4',2],[null,1],
-    ['D4',1],['F4',1],['B4',1],['A4',1],['G4',1],['B4',1],['C5',3],[null,1],
-    ['C4',1],['C4',1],['C5',2],['A4',1],['F4',1],['G4',1],['E4',2],['C4',1],
-    ['F4',1],['G4',1],['A4',1],['G4',1],['F4',1],['E4',1],['C4',3],[null,2]
+  const CHORDS = {
+    C:  { bass: 'C3', arp: ['C4', 'G4', 'E4', 'G4'], waltz: ['C4', 'E4', 'G4'] },
+    F:  { bass: 'F3', arp: ['F4', 'C5', 'A4', 'C5'], waltz: ['F4', 'A4', 'C5'] },
+    G:  { bass: 'G3', arp: ['G4', 'D5', 'B4', 'D5'], waltz: ['G3', 'D4', 'B4'] },
+    G7: { bass: 'G3', arp: ['G4', 'D5', 'F4', 'B4'], waltz: ['G3', 'F4', 'B4'] }
+  };
+
+  const SONGS = [
+    {
+      name: 'Brilha, Brilha, Estrelinha',
+      meter: 4,
+      beat: 0.48,
+      steps: [
+        ['C5',1,'C'],['C5',1],['G5',1],['G5',1],
+        ['A5',1,'F'],['A5',1],['G5',2,'C'],
+        ['F5',1,'F'],['F5',1],['E5',1,'C'],['E5',1],
+        ['D5',1,'G'],['D5',1],['C5',2,'C'],
+        ['G5',1,'C'],['G5',1],['F5',1,'F'],['F5',1],
+        ['E5',1,'C'],['E5',1],['D5',2,'G'],
+        ['G5',1,'C'],['G5',1],['F5',1,'F'],['F5',1],
+        ['E5',1,'C'],['E5',1],['D5',2,'G'],
+        ['C5',1,'C'],['C5',1],['G5',1],['G5',1],
+        ['A5',1,'F'],['A5',1],['G5',2,'C'],
+        ['F5',1,'F'],['F5',1],['E5',1,'C'],['E5',1],
+        ['D5',1,'G'],['D5',1],['C5',3,'C'],[null,1]
+      ]
+    },
+    {
+      name: 'Canção de Ninar de Brahms',
+      meter: 3,
+      beat: 0.50,
+      steps: [
+        ['E5',0.5],['E5',0.5],
+        ['G5',1.5,'C'],['E5',0.5],['E5',1],
+        ['G5',2,'C'],['E5',0.5],['G5',0.5],
+        ['C6',1,'C'],['B5',1.5],['A5',0.5,'F'],
+        ['A5',1,'F'],['G5',1,'C'],['D5',0.5],['E5',0.5],
+        ['F5',1,'G7'],['D5',1],['D5',0.5],['E5',0.5],
+        ['F5',2,'G7'],['D5',0.5],['F5',0.5],
+        ['B5',0.5,'G7'],['A5',0.5],['G5',1],['B5',1],
+        ['C6',2,'C'],['C5',0.5],['C5',0.5],
+        ['C6',2,'F'],['A5',0.5],['F5',0.5],
+        ['G5',2,'C'],['E5',0.5],['C5',0.5],
+        ['F5',1,'F'],['G5',1],['A5',1],
+        ['G5',2,'C'],['C5',0.5],['C5',0.5],
+        ['C6',2,'F'],['A5',0.5],['F5',0.5],
+        ['G5',2,'C'],['E5',0.5],['C5',0.5],
+        ['F5',1,'G7'],['E5',1],['D5',1],
+        ['C5',3,'C'],[null,1]
+      ]
+    },
+    {
+      name: 'Irmãozinho / Meu Lanchinho',
+      meter: 4,
+      beat: 0.48,
+      steps: [
+        ['C5',1,'C'],['D5',1],['E5',1],['C5',1],
+        ['C5',1,'C'],['D5',1],['E5',1],['C5',1],
+        ['E5',1,'C'],['F5',1,'F'],['G5',2,'C'],
+        ['E5',1,'C'],['F5',1,'F'],['G5',2,'C'],
+        ['G5',0.5,'G'],['A5',0.5],['G5',0.5],['F5',0.5],['E5',1,'C'],['C5',1],
+        ['G5',0.5,'G'],['A5',0.5],['G5',0.5],['F5',0.5],['E5',1,'C'],['C5',1],
+        ['C5',1,'C'],['G4',1,'G'],['C5',2,'C'],
+        ['C5',1,'C'],['G4',1,'G'],['C5',3,'C'],[null,1]
+      ]
+    }
   ];
-  const BASS_CYCLE = ['C3', 'G3', 'F3', 'G3'];
 
   const robsonFallback = new Audio(ROBSON_SOUND_URI);
   robsonFallback.preload = 'auto';
@@ -566,6 +630,22 @@ const AudioEngine = (() => {
     const buf = ac.createBuffer(1, len, ac.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    return buf;
+  }
+
+  function buildReverbBuffer(ac) {
+    const dur = 1.4;
+    const len = Math.floor(ac.sampleRate * dur);
+    const buf = ac.createBuffer(2, len, ac.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      let y = 0;
+      for (let i = 0; i < len; i++) {
+        const x = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6) * 0.6;
+        y = 0.72 * y + 0.28 * x;
+        data[i] = y;
+      }
+    }
     return buf;
   }
 
@@ -598,26 +678,55 @@ const AudioEngine = (() => {
     ctx = new AC();
     const t = ctx.currentTime;
 
+    musicSource = ctx.createGain();
+    musicSource.gain.setValueAtTime(1.0, t);
+
+    musicDry = ctx.createGain();
+    musicDry.gain.setValueAtTime(0.84, t);
+
     musicBus = ctx.createGain();
     musicBus.gain.setValueAtTime(musicOn ? MUSIC_GAIN : 0.0001, t);
 
     sfxBus = ctx.createGain();
     sfxBus.gain.setValueAtTime(SFX_GAIN, t);
 
-    compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(-10, t);
-    compressor.knee.setValueAtTime(12, t);
-    compressor.ratio.setValueAtTime(6, t);
-    compressor.attack.setValueAtTime(0.003, t);
-    compressor.release.setValueAtTime(0.15, t);
+    glueComp = ctx.createDynamicsCompressor();
+    glueComp.threshold.setValueAtTime(-14, t);
+    glueComp.knee.setValueAtTime(12, t);
+    glueComp.ratio.setValueAtTime(4, t);
+    glueComp.attack.setValueAtTime(0.004, t);
+    glueComp.release.setValueAtTime(0.14, t);
 
-    masterOut = ctx.createGain();
-    masterOut.gain.setValueAtTime(1.0, t);
+    makeupGain = ctx.createGain();
+    makeupGain.gain.setValueAtTime(MAKEUP_GAIN, t);
 
-    musicBus.connect(compressor);
-    sfxBus.connect(compressor);
-    compressor.connect(masterOut);
-    masterOut.connect(ctx.destination);
+    limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-1.5, t);
+    limiter.knee.setValueAtTime(0, t);
+    limiter.ratio.setValueAtTime(20, t);
+    limiter.attack.setValueAtTime(0.001, t);
+    limiter.release.setValueAtTime(0.06, t);
+
+    musicSource.connect(musicDry);
+    musicDry.connect(musicBus);
+
+    try {
+      reverbNode = ctx.createConvolver();
+      reverbNode.buffer = buildReverbBuffer(ctx);
+      musicWet = ctx.createGain();
+      musicWet.gain.setValueAtTime(0.28, t);
+      musicSource.connect(reverbNode);
+      reverbNode.connect(musicWet);
+      musicWet.connect(musicBus);
+    } catch (_) {
+      musicDry.gain.setValueAtTime(1.0, t);
+    }
+
+    musicBus.connect(glueComp);
+    sfxBus.connect(glueComp);
+    glueComp.connect(makeupGain);
+    makeupGain.connect(limiter);
+    limiter.connect(ctx.destination);
 
     noiseBuffer = buildNoiseBuffer(ctx);
     decodeRobson();
@@ -655,47 +764,84 @@ const AudioEngine = (() => {
     return ctx;
   }
 
-  function playMusicNote(freq, t, dur) {
-    if (!ctx || !musicBus) return;
+  /* Timbre de caixinha de música / celesta suave com brilho cristalino */
+  function playCelesta(freq, t, dur) {
+    if (!ctx || !musicSource) return;
     const o1 = ctx.createOscillator();
     const o2 = ctx.createOscillator();
+    const o3 = ctx.createOscillator();
     const g1 = ctx.createGain();
     const g2 = ctx.createGain();
+    const g3 = ctx.createGain();
     const filter = ctx.createBiquadFilter();
 
-    o1.type = 'triangle';
+    o1.type = 'sine';
     o1.frequency.setValueAtTime(freq, t);
+
     o2.type = 'sine';
     o2.frequency.setValueAtTime(freq * 2, t);
+    o2.detune.setValueAtTime(2, t);
+
+    o3.type = 'triangle';
+    o3.frequency.setValueAtTime(freq * 3, t);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3600, t);
-    filter.Q.setValueAtTime(0.7, t);
+    filter.frequency.setValueAtTime(4800, t);
+    filter.Q.setValueAtTime(0.5, t);
 
-    const p1 = 0.56;
-    const p2 = 0.22;
+    const decayTail = Math.max(0.18, dur * 0.55);
     g1.gain.setValueAtTime(0.0001, t);
-    g1.gain.linearRampToValueAtTime(p1, t + 0.015);
-    g1.gain.setTargetAtTime(p1 * 0.42, t + 0.04, Math.max(0.08, dur * 0.35));
-    g1.gain.setTargetAtTime(0.0001, t + dur * 0.85, 0.07);
+    g1.gain.linearRampToValueAtTime(0.58, t + 0.009);
+    g1.gain.setTargetAtTime(0.24, t + 0.03, decayTail);
+    g1.gain.setTargetAtTime(0.0001, t + dur * 0.88, 0.09);
 
     g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(p2, t + 0.012);
-    g2.gain.setTargetAtTime(0.0001, t + 0.04, Math.max(0.06, dur * 0.25));
+    g2.gain.linearRampToValueAtTime(0.24, t + 0.007);
+    g2.gain.setTargetAtTime(0.0001, t + 0.025, Math.max(0.06, dur * 0.24));
 
-    o1.connect(g1);
-    o2.connect(g2);
-    g1.connect(filter);
-    g2.connect(filter);
-    filter.connect(musicBus);
+    g3.gain.setValueAtTime(0.0001, t);
+    g3.gain.linearRampToValueAtTime(0.09, t + 0.005);
+    g3.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
 
-    const stopAt = t + dur + 0.35;
+    o1.connect(g1); o2.connect(g2); o3.connect(g3);
+    g1.connect(filter); g2.connect(filter); g3.connect(filter);
+    filter.connect(musicSource);
+
+    const stopAt = t + dur + 0.45;
     o1.start(t); o1.stop(stopAt);
     o2.start(t); o2.stop(stopAt);
+    o3.start(t); o3.stop(t + 0.09);
   }
 
-  function playBassNote(freq, t, dur) {
-    if (!ctx || !musicBus) return;
+  /* Harpa dos sonhos suave no acompanhamento */
+  function playHarp(freq, t, dur) {
+    if (!ctx || !musicSource) return;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(freq, t);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2200, t);
+    filter.Q.setValueAtTime(0.6, t);
+
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.015);
+    g.gain.setTargetAtTime(0.0001, t + 0.04, Math.max(0.14, dur * 0.45));
+
+    o.connect(filter);
+    filter.connect(g);
+    g.connect(musicSource);
+
+    o.start(t);
+    o.stop(t + dur + 0.45);
+  }
+
+  /* Base grave quente e audível no alto-falante do celular */
+  function playWarmBass(freq, t, dur) {
+    if (!ctx || !musicSource) return;
     const o1 = ctx.createOscillator();
     const o2 = ctx.createOscillator();
     const g1 = ctx.createGain();
@@ -704,28 +850,26 @@ const AudioEngine = (() => {
 
     o1.type = 'sine';
     o1.frequency.setValueAtTime(freq, t);
-    o2.type = 'triangle';
+    o2.type = 'sine';
     o2.frequency.setValueAtTime(freq * 2, t);
 
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1800, t);
-    filter.Q.setValueAtTime(0.6, t);
+    filter.frequency.setValueAtTime(1400, t);
+    filter.Q.setValueAtTime(0.5, t);
 
     g1.gain.setValueAtTime(0.0001, t);
     g1.gain.linearRampToValueAtTime(0.18, t + 0.03);
-    g1.gain.setTargetAtTime(0.0001, t + dur * 0.8, 0.14);
+    g1.gain.setTargetAtTime(0.0001, t + dur * 0.78, 0.16);
 
     g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(0.20, t + 0.025);
-    g2.gain.setTargetAtTime(0.0001, t + dur * 0.72, 0.12);
+    g2.gain.linearRampToValueAtTime(0.16, t + 0.025);
+    g2.gain.setTargetAtTime(0.0001, t + dur * 0.72, 0.14);
 
-    o1.connect(g1);
-    o2.connect(g2);
-    g1.connect(filter);
-    g2.connect(filter);
-    filter.connect(musicBus);
+    o1.connect(g1); o2.connect(g2);
+    g1.connect(filter); g2.connect(filter);
+    filter.connect(musicSource);
 
-    const stopAt = t + dur + 0.4;
+    const stopAt = t + dur + 0.45;
     o1.start(t); o1.stop(stopAt);
     o2.start(t); o2.stop(stopAt);
   }
@@ -736,27 +880,49 @@ const AudioEngine = (() => {
       nextNoteTime = ctx.currentTime + 0.04;
     }
     while (nextNoteTime < ctx.currentTime + LOOKAHEAD) {
-      const [noteName, beats] = MELODY[melodyIdx];
-      const dur = beats * BEAT;
+      const song = SONGS[songIdx];
+      const step = song.steps[stepIdx];
+      const noteName = step[0];
+      const beats = step[1];
+      const chordKey = step[2];
+      const dur = beats * song.beat;
+
+      if (chordKey && CHORDS[chordKey]) {
+        currentChord = chordKey;
+        const bassNote = CHORDS[currentChord].bass;
+        if (NOTE[bassNote]) {
+          playWarmBass(NOTE[bassNote], nextNoteTime, Math.min(2.4, song.meter * song.beat));
+        }
+      }
 
       if (noteName && NOTE[noteName]) {
-        playMusicNote(NOTE[noteName], nextNoteTime, dur);
+        playCelesta(NOTE[noteName], nextNoteTime, dur);
       }
 
-      if (bassBeatsUntilNext <= 0.001) {
-        const bassName = BASS_CYCLE[bassIdx % BASS_CYCLE.length];
-        playBassNote(NOTE[bassName], nextNoteTime, 4 * BEAT);
-        bassIdx++;
-        bassBeatsUntilNext += 4;
+      const isTrailingRest = !noteName && stepIdx === song.steps.length - 1;
+      const stepEnd = songBeatCursor + beats;
+      while (nextHarpBeat < stepEnd - 1e-6) {
+        if (nextHarpBeat >= songBeatCursor - 1e-6 && !isTrailingRest) {
+          const chordObj = CHORDS[currentChord] || CHORDS.C;
+          const pattern = song.meter === 3 ? chordObj.waltz : chordObj.arp;
+          const harpNote = pattern[nextHarpBeat % pattern.length];
+          if (harpNote && NOTE[harpNote]) {
+            const offset = Math.max(0, nextHarpBeat - songBeatCursor) * song.beat;
+            playHarp(NOTE[harpNote], nextNoteTime + offset, song.beat * 1.35);
+          }
+        }
+        nextHarpBeat++;
       }
-      bassBeatsUntilNext -= beats;
 
+      songBeatCursor = stepEnd;
       nextNoteTime += dur;
-      melodyIdx++;
-      if (melodyIdx >= MELODY.length) {
-        melodyIdx = 0;
-        bassIdx = 0;
-        bassBeatsUntilNext = 0;
+      stepIdx++;
+      if (stepIdx >= song.steps.length) {
+        songIdx = (songIdx + 1) % SONGS.length;
+        stepIdx = 0;
+        songBeatCursor = 0;
+        nextHarpBeat = 0;
+        currentChord = 'C';
       }
     }
   }
@@ -807,7 +973,7 @@ const AudioEngine = (() => {
       bp.frequency.setValueAtTime(1600 * j, t);
       bp.Q.setValueAtTime(1.2, t);
       const ng = ac.createGain();
-      ng.gain.setValueAtTime(0.95, t);
+      ng.gain.setValueAtTime(1.0, t);
       ng.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
       ns.connect(bp); bp.connect(ng); ng.connect(sfxBus);
       ns.start(t); ns.stop(t + 0.06);
@@ -820,7 +986,7 @@ const AudioEngine = (() => {
     oPop.frequency.setValueAtTime(240 * j, t);
     oPop.frequency.exponentialRampToValueAtTime(760 * j, t + 0.028);
     oPop.frequency.exponentialRampToValueAtTime(290 * j, t + 0.11);
-    gPop.gain.setValueAtTime(0.85, t);
+    gPop.gain.setValueAtTime(0.95, t);
     gPop.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
     oPop.connect(gPop); gPop.connect(sfxBus);
     oPop.start(t); oPop.stop(t + 0.14);
@@ -831,7 +997,7 @@ const AudioEngine = (() => {
     oBell.type = 'sine';
     oBell.frequency.setValueAtTime(1046 * j, t);
     oBell.frequency.exponentialRampToValueAtTime(1318 * j, t + 0.09);
-    gBell.gain.setValueAtTime(0.26, t);
+    gBell.gain.setValueAtTime(0.30, t);
     gBell.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
     oBell.connect(gBell); gBell.connect(sfxBus);
     oBell.start(t); oBell.stop(t + 0.11);
@@ -852,7 +1018,7 @@ const AudioEngine = (() => {
       bp.frequency.setValueAtTime(2100, t);
       bp.Q.setValueAtTime(1.4, t);
       const ng = ac.createGain();
-      ng.gain.setValueAtTime(0.35, t);
+      ng.gain.setValueAtTime(0.38, t);
       ng.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
       ns.connect(bp); bp.connect(ng); ng.connect(sfxBus);
       ns.start(t); ns.stop(t + 0.04);
@@ -862,7 +1028,7 @@ const AudioEngine = (() => {
     oSpark.type = 'triangle';
     oSpark.frequency.setValueAtTime(340, t);
     oSpark.frequency.exponentialRampToValueAtTime(920, t + 0.065);
-    gSpark.gain.setValueAtTime(0.42, t);
+    gSpark.gain.setValueAtTime(0.45, t);
     gSpark.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
     oSpark.connect(gSpark); gSpark.connect(sfxBus);
     oSpark.start(t); oSpark.stop(t + 0.08);
@@ -872,14 +1038,14 @@ const AudioEngine = (() => {
       const src = ac.createBufferSource();
       src.buffer = robsonBuffer;
       const rg = ac.createGain();
-      rg.gain.setValueAtTime(0.95, t);
+      rg.gain.setValueAtTime(1.05, t);
       src.connect(rg);
       rg.connect(sfxBus);
       src.start(t);
     } else {
       try {
         robsonFallback.currentTime = 0;
-        robsonFallback.volume = 0.95;
+        robsonFallback.volume = 1.0;
         robsonFallback.play().catch(() => {});
       } catch (_) {}
     }
@@ -894,7 +1060,7 @@ const AudioEngine = (() => {
     o.type = 'sine';
     o.frequency.setValueAtTime(880, t);
     o.frequency.exponentialRampToValueAtTime(1175, t + 0.07);
-    g.gain.setValueAtTime(0.16, t);
+    g.gain.setValueAtTime(0.22, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
     o.connect(g); g.connect(sfxBus);
     o.start(t); o.stop(t + 0.09);
@@ -910,7 +1076,7 @@ const AudioEngine = (() => {
       const g = ac.createGain();
       o.type = 'triangle';
       o.frequency.setValueAtTime(freq, st);
-      g.gain.setValueAtTime(0.26, st);
+      g.gain.setValueAtTime(0.32, st);
       g.gain.exponentialRampToValueAtTime(0.001, st + 0.14);
       o.connect(g); g.connect(sfxBus);
       o.start(st); o.stop(st + 0.15);
@@ -927,7 +1093,7 @@ const AudioEngine = (() => {
       const g = ac.createGain();
       o.type = 'triangle';
       o.frequency.setValueAtTime(freq, st);
-      g.gain.setValueAtTime(0.36, st);
+      g.gain.setValueAtTime(0.42, st);
       g.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
       o.connect(g); g.connect(sfxBus);
       o.start(st); o.stop(st + 0.24);
@@ -967,7 +1133,13 @@ const AudioEngine = (() => {
     playMilestone,
     handleVisibility,
     isMusicOn: () => musicOn,
-    getState: () => ({ hasCtx: !!ctx, state: ctx ? ctx.state : 'uninitialized', robsonDecoded: !!robsonBuffer })
+    getState: () => ({
+      hasCtx: !!ctx,
+      state: ctx ? ctx.state : 'uninitialized',
+      robsonDecoded: !!robsonBuffer,
+      song: SONGS[songIdx].name,
+      hasReverb: !!reverbNode
+    })
   };
 })();
 
